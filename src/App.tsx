@@ -5,7 +5,8 @@ import { InputSlider } from './components/InputSlider';
 import { InputNumber } from './components/InputNumber';
 import { BillDetails } from './components/BillDetails';
 import { EnergyChart } from './components/EnergyChart';
-import { PlanRecommender } from './components/PlanRecommender';
+import { PlanRecommender, loadRecommenderSettings, RECOMMENDER_SETTINGS_EVENT } from './components/PlanRecommender';
+import type { BillOptions } from './utils/billingEngine';
 import { SavingsGraphGenerator } from './components/SavingsGraphGenerator';
 import { DailyFlowDiagram } from './components/DailyFlowDiagram';
 import { InfoDocs } from './components/InfoDocs';
@@ -13,6 +14,7 @@ import { ForecastTable } from './components/ForecastTable';
 import { DayNightCalculator } from './components/DayNightCalculator';
 import { SubmissionChecklist } from './components/SubmissionChecklist';
 import { InvestmentCase } from './components/InvestmentCase';
+import { BillCurve } from './components/BillCurve';
 import { PANEL_WATTAGE, BATTERY_CAPACITY_KWH } from './constants';
 import { Zap, Sun, Battery, DollarSign, Leaf, Calculator, LayoutGrid, BarChart2, Activity, TrendingUp, AlertTriangle, RefreshCw, Download, Lock, ArrowRight, Home, FileText, Table, Menu, X, Building2, Clock, ClipboardCheck } from 'lucide-react';
 
@@ -41,8 +43,38 @@ const App = () => {
   // Defaulting to RM 1000 Bill
   const DEFAULT_BILL = 1000;
 
+  // The Calculator bills with the Recommend page's saved threshold: at or below it the retail
+  // charge, service tax and AFA are waived; above it they apply. Only the threshold (and AFA rate)
+  // is synced — whether AFA is charged here is the Calculator's own tickbox, not the Recommend one.
+  const [calcIncludeAfa, setCalcIncludeAfa] = useState<boolean>(
+    () => localStorage.getItem('solar_calcIncludeAfa') !== 'false'
+  );
+  useEffect(() => {
+    localStorage.setItem('solar_calcIncludeAfa', String(calcIncludeAfa));
+  }, [calcIncludeAfa]);
+  const [recSettings, setRecSettings] = useState(loadRecommenderSettings);
+  const [calcView, setCalcView] = useState<'savings' | 'curve'>(
+    () => (localStorage.getItem('solar_calcView') === 'curve' ? 'curve' : 'savings')
+  );
+  useEffect(() => { localStorage.setItem('solar_calcView', calcView); }, [calcView]);
+  const billOptions = useMemo<BillOptions>(() => ({
+    includeAfa: calcIncludeAfa,
+    thresholdKwh: recSettings.thresholdKwh,
+    retailTaxThresholdKwh: recSettings.thresholdKwh,
+    afaRate: recSettings.afaRate,
+  }), [calcIncludeAfa, recSettings]);
+  useEffect(() => {
+    const reload = () => setRecSettings(loadRecommenderSettings());
+    window.addEventListener(RECOMMENDER_SETTINGS_EVENT, reload);
+    window.addEventListener('storage', reload);
+    return () => {
+      window.removeEventListener(RECOMMENDER_SETTINGS_EVENT, reload);
+      window.removeEventListener('storage', reload);
+    };
+  }, []);
+
   const [usageKwh, setUsageKwh] = useState<number | ''>(() => {
-    return getKwhFromBill(DEFAULT_BILL);
+    return getKwhFromBill(DEFAULT_BILL, billOptions);
   });
 
   const [billAmount, setBillAmount] = useState<number | ''>(DEFAULT_BILL);
@@ -60,8 +92,8 @@ const App = () => {
   const [showInstallBtn, setShowInstallBtn] = useState(false);
 
   // Tariff Blind Spot Bounds
-  const billGapLower = useMemo(() => calculateBill(1500).finalTotal, []);
-  const billGapUpper = useMemo(() => calculateBill(1501).finalTotal, []);
+  const billGapLower = useMemo(() => calculateBill(1500, 0, billOptions).finalTotal, [billOptions]);
+  const billGapUpper = useMemo(() => calculateBill(1501, 0, billOptions).finalTotal, [billOptions]);
 
   // Mobile Menu State
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -119,7 +151,7 @@ const App = () => {
     setGapWarning(false);
     if (!isSyncing && typeof val === 'number') {
       setIsSyncing(true);
-      const bill = calculateBill(val).finalTotal;
+      const bill = calculateBill(val, 0, billOptions).finalTotal;
       setBillAmount(parseFloat(bill.toFixed(2)));
       setIsSyncing(false);
     } else if (val === '') {
@@ -136,7 +168,7 @@ const App = () => {
       setGapWarning(false);
       if (!isSyncing && typeof val === 'number') {
         setIsSyncing(true);
-        const kwh = getKwhFromBill(val);
+        const kwh = getKwhFromBill(val, billOptions);
         setUsageKwh(kwh);
         setIsSyncing(false);
       } else if (val === '') {
@@ -144,6 +176,14 @@ const App = () => {
       }
     }
   };
+
+  // A new threshold changes what a given bill means in kWh; keep the bill, re-read the usage.
+  const firstOptions = React.useRef(true);
+  useEffect(() => {
+    if (firstOptions.current) { firstOptions.current = false; return; }
+    if (typeof billAmount === 'number') setUsageKwh(getKwhFromBill(billAmount, billOptions));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [billOptions]);
 
   const fixBillAmount = () => {
     setBillAmount(parseFloat(billGapUpper.toFixed(1)));
@@ -153,8 +193,8 @@ const App = () => {
 
   const simulation = useMemo(() => {
     const safeUsage = typeof usageKwh === 'number' ? usageKwh : 0;
-    return simulateSolar(safeUsage, daytimePercent, panelCount, batteryCount);
-  }, [usageKwh, daytimePercent, panelCount, batteryCount]);
+    return simulateSolar(safeUsage, daytimePercent, panelCount, batteryCount, billOptions);
+  }, [usageKwh, daytimePercent, panelCount, batteryCount, billOptions]);
 
   const savingsPercent = simulation.originalBill.finalTotal > 0
     ? (simulation.monthlySavings / simulation.originalBill.finalTotal) * 100
@@ -365,7 +405,32 @@ const App = () => {
 
         {/* Calculator Tab */}
         <div className={activeTab === 'calculator' ? 'block animate-in fade-in duration-300' : 'hidden'}>
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <div className="mb-6 inline-flex bg-white border border-slate-200 shadow-sm p-1 rounded-xl">
+            {([
+              ['savings', 'Solar Savings', <Sun size={16} key="i" />],
+              ['curve', 'Bill vs Usage', <TrendingUp size={16} key="i" />],
+            ] as const).map(([id, label, icon]) => (
+              <button
+                key={id}
+                onClick={() => setCalcView(id)}
+                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-all ${calcView === id ? 'bg-blue-600 text-white shadow' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-50'}`}
+              >
+                {icon}
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {calcView === 'curve' && (
+            <BillCurve
+              thresholdKwh={recSettings.thresholdKwh}
+              afaRate={recSettings.afaRate}
+              defaultIncludeAfa={calcIncludeAfa}
+              currentUsage={typeof usageKwh === 'number' ? usageKwh : 0}
+            />
+          )}
+
+          <div className={calcView === 'savings' ? 'grid grid-cols-1 lg:grid-cols-12 gap-8' : 'hidden'}>
             {/* Left Column: Inputs */}
             <div className="lg:col-span-4 space-y-4">
               <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
@@ -457,6 +522,20 @@ const App = () => {
                   </div>
 
                   <div className="space-y-2">
+                    <label className="flex items-start gap-3 cursor-pointer rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800">
+                      <input
+                        type="checkbox"
+                        checked={calcIncludeAfa}
+                        onChange={e => setCalcIncludeAfa(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 rounded border-slate-400 text-blue-600 focus:ring-blue-500"
+                      />
+                      <span>
+                        <span className="font-bold">Include AFA</span>
+                        <span className="block text-xs text-slate-500 mt-0.5">
+                          Fuel adjustment {+((billOptions.afaRate ?? 0) * 100).toFixed(2)} sen/kWh on total import, waived at {billOptions.thresholdKwh} kWh or below. Retail charge and service tax follow the same {billOptions.thresholdKwh} kWh threshold (set on the Recommend page).
+                        </span>
+                      </span>
+                    </label>
                     <label className="flex items-start gap-3 cursor-pointer rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-950">
                       <input
                         type="checkbox"
@@ -556,11 +635,13 @@ const App = () => {
                 <BillDetails
                   data={simulation.originalBill}
                   title="Original Utility Bill"
+                  thresholdKwh={billOptions.thresholdKwh}
                 />
                 <BillDetails
                   data={simulation.newBill}
                   title="Projected Bill with Solar"
                   isProjected
+                  thresholdKwh={billOptions.thresholdKwh}
                 />
               </div>
 
@@ -571,7 +652,7 @@ const App = () => {
                 </div>
                 <div>
                   <p className="mb-2">
-                    <strong>Tariff Note:</strong> Tariff is calculated as a flat rate: RM0.4443/kWh for usage ≤1500 kWh, and RM0.5443/kWh for usage &gt;1500 kWh. Service Tax (8%) is applied only to the cost portion exceeding 600 kWh usage.
+                    <strong>Tariff Note:</strong> Tariff is calculated as a flat rate: RM0.4443/kWh for usage ≤1500 kWh, and RM0.5443/kWh for usage &gt;1500 kWh. Service Tax (8%), the retail charge and AFA apply only above {billOptions.thresholdKwh} kWh usage (set on the Recommend page); at or below it they are waived.
                   </p>
                   <ul className="list-disc list-outside pl-4 space-y-1 text-xs opacity-90">
                     <li>Solar generation calculated based on <strong>3.5 peak sun hours</strong>/day.</li>

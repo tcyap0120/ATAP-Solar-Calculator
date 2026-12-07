@@ -13,6 +13,8 @@ const PROMO_DEADLINE_KEY = 'solar_promoDeadline';
 
 // Agent-adjustable calculation settings for this page, remembered across sessions.
 const RECOMMENDER_SETTINGS_KEY = 'solar_recommenderSettings';
+/** Fired on window when settings are saved, so other tabs of the app (Calculator) re-read them. */
+export const RECOMMENDER_SETTINGS_EVENT = 'solar-recommender-settings-changed';
 
 export interface RecommenderSettings {
   /** kWh above which retail charge, service tax and AFA apply. */
@@ -29,7 +31,7 @@ const DEFAULT_RECOMMENDER_SETTINGS: RecommenderSettings = {
   panelWattage: PANEL_WATTAGE
 };
 
-const loadRecommenderSettings = (): RecommenderSettings => {
+export const loadRecommenderSettings = (): RecommenderSettings => {
   try {
     const raw = localStorage.getItem(RECOMMENDER_SETTINGS_KEY);
     if (!raw) return DEFAULT_RECOMMENDER_SETTINGS;
@@ -258,6 +260,7 @@ export const PlanRecommender: React.FC<PlanRecommenderProps> = ({
     } catch {
       // Storage unavailable (private mode etc.): settings still apply for this session.
     }
+    window.dispatchEvent(new Event(RECOMMENDER_SETTINGS_EVENT));
     repriceBill({ includeAfa, ...next });
     setShowSettings(false);
   };

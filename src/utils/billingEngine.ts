@@ -68,6 +68,12 @@ export interface BillOptions {
   thresholdKwh?: number;
   /** AFA in RM per kWh. Defaults to AFA_RATE. */
   afaRate?: number;
+  /**
+   * Usage above which the retail charge and service tax apply, regardless of includeAfa.
+   * Overrides the AFA-dependent choice above; used by the Calculator, which follows the saved
+   * threshold whether or not AFA is charged.
+   */
+  retailTaxThresholdKwh?: number;
   /** Panel rating in watts. Defaults to PANEL_WATTAGE. */
   panelWattage?: number;
 }
@@ -105,8 +111,8 @@ export const calculateBill = (totalKwh: number, exportKwh: number = 0, options?:
 
   // The higher threshold comes with AFA; without it the bill keeps the 600 kWh rules.
   const afaThreshold = options?.thresholdKwh ?? AFA_WAIVER_THRESHOLD;
-  const retailThreshold = options?.includeAfa ? afaThreshold : RETAIL_CHARGE_THRESHOLD;
-  const taxThreshold = options?.includeAfa ? afaThreshold : TAX_THRESHOLD;
+  const retailThreshold = options?.retailTaxThresholdKwh ?? (options?.includeAfa ? afaThreshold : RETAIL_CHARGE_THRESHOLD);
+  const taxThreshold = options?.retailTaxThresholdKwh ?? (options?.includeAfa ? afaThreshold : TAX_THRESHOLD);
 
   // --- 1. Determine Shared Rates ---
   const discountRate = getDiscountRateRm(totalKwh);
