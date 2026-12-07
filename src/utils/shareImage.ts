@@ -79,52 +79,72 @@ export const captureFixedWidthElement = async (
 export const canvasToBlob = (canvas: HTMLCanvasElement, type: string, quality?: number) =>
   new Promise<Blob | null>(resolve => canvas.toBlob(b => resolve(b), type, quality));
 
-export const downloadCanvas = (canvas: HTMLCanvasElement, fileName: string) => {
-  const link = document.createElement('a');
-  link.download = fileName;
-  link.href = canvas.toDataURL('image/jpeg', 0.95);
-  link.click();
+/** Encode the canvas once as a JPEG File, so share and save can reuse it without re-encoding. */
+export const canvasToFile = async (canvas: HTMLCanvasElement, fileName: string): Promise<File> => {
+  const blob = await canvasToBlob(canvas, 'image/jpeg', 0.92);
+  if (!blob) throw new Error('Canvas could not be encoded');
+  return new File([blob], fileName, { type: 'image/jpeg' });
 };
 
-/** What actually happened, so the caller can show the right message. */
-export type ShareOutcome = 'shared' | 'dismissed' | 'copied' | 'saved';
+/**
+ * Save a blob as a file. Uses an object URL rather than a data URL: mobile browsers ignore the
+ * download attribute on multi-megabyte data URLs, and the link must be in the DOM for Firefox.
+ */
+export const downloadBlob = (blob: Blob, fileName: string) => {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  link.rel = 'noopener';
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+};
+
+export const downloadCanvas = async (canvas: HTMLCanvasElement, fileName: string) => {
+  downloadBlob(await canvasToFile(canvas, fileName), fileName);
+};
+
+/** Phones and tablets, where saving goes through the share sheet / long-press, not a file download. */
+export const isTouchDevice = () =>
+  typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
 
 /**
- * Send a rendered canvas to WhatsApp (or whatever the OS offers), degrading in three steps:
- *   1. Phones: hand a real File to the share sheet, so it arrives in a chat as a photo.
- *   2. Desktop: copy the image — one Ctrl+V into WhatsApp Web sends it.
- *   3. Neither available: save the file so it can be attached by hand.
+ * Hand a file to the OS share sheet.
+ *   blocked     — the browser refused because the tap that started this has expired (rendering
+ *                 took too long). Call again from a fresh tap and it will work.
+ *   unsupported — this browser cannot share files at all.
  */
-export const shareCanvas = async (
-  canvas: HTMLCanvasElement,
-  opts: { fileName: string; title: string; text?: string }
-): Promise<ShareOutcome> => {
+export type ShareFileResult = 'shared' | 'dismissed' | 'blocked' | 'unsupported';
+
+export const shareFile = async (
+  file: File,
+  opts: { title?: string; text?: string } = {}
+): Promise<ShareFileResult> => {
   const nav = navigator as any;
-
-  const jpeg = await canvasToBlob(canvas, 'image/jpeg', 0.95);
-  if (jpeg && nav.share && nav.canShare) {
-    const file = new File([jpeg], opts.fileName, { type: 'image/jpeg' });
-    if (nav.canShare({ files: [file] })) {
-      try {
-        await nav.share({ files: [file], title: opts.title, text: opts.text });
-        return 'shared';
-      } catch (err: any) {
-        // Dismissing the sheet is a completed interaction, not a failure to fall through from.
-        if (err?.name === 'AbortError') return 'dismissed';
-      }
-    }
-  }
-
+  if (!nav.share || !nav.canShare || !nav.canShare({ files: [file] })) return 'unsupported';
   try {
-    const png = await canvasToBlob(canvas, 'image/png');
-    if (png && nav.clipboard?.write && typeof ClipboardItem !== 'undefined') {
-      await nav.clipboard.write([new ClipboardItem({ 'image/png': png })]);
-      return 'copied';
-    }
-  } catch {
-    // Clipboard blocked (permissions, insecure context) — fall through to saving.
+    await nav.share({ files: [file], title: opts.title, text: opts.text });
+    return 'shared';
+  } catch (err: any) {
+    if (err?.name === 'AbortError') return 'dismissed';
+    // NotAllowedError (user activation expired) or anything else: retrying from a tap fixes it.
+    return 'blocked';
   }
+};
 
-  downloadCanvas(canvas, opts.fileName);
-  return 'saved';
+/** Copy an image to the clipboard (desktop → paste into WhatsApp Web). */
+export const copyImage = async (canvas: HTMLCanvasElement): Promise<boolean> => {
+  try {
+    const nav = navigator as any;
+    if (!nav.clipboard?.write || typeof ClipboardItem === 'undefined') return false;
+    const png = await canvasToBlob(canvas, 'image/png');
+    if (!png) return false;
+    await nav.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+    return true;
+  } catch {
+    return false;
+  }
 };
