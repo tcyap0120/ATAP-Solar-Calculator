@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
   ComposedChart, Area, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  ReferenceLine, ReferenceDot,
+  ReferenceLine,
 } from 'recharts';
-import { Receipt, Zap, Tag, Fuel, MousePointerClick } from 'lucide-react';
+import { Receipt, Zap, Tag, Fuel, MousePointerClick, RotateCcw } from 'lucide-react';
 import { calculateBill, BillOptions } from '../utils/billingEngine';
 import { BillBreakdown } from '../types';
 
@@ -16,18 +16,18 @@ import { BillBreakdown } from '../types';
 interface BillCurveProps {
   /** Usage above which retail charge, service tax and AFA apply (synced from the Recommend page). */
   thresholdKwh: number;
-  /** AFA in RM per kWh. */
+  /** AFA in RM per kWh from the Recommend page settings — the default; this graph can override it. */
   afaRate: number;
   /** Initial state of this graph's own AFA tickbox. */
   defaultIncludeAfa: boolean;
-  /** The customer's usage on the Calculator, marked on the curve. */
+  /** The usage entered on the Calculator; the readout shows it when nothing is pointed at. */
   currentUsage: number;
 }
 
 type Point = {
   kwh: number;
   bill: number;
-  billAlt: number | null; // the other AFA setting, for comparison
+  billAlt: number | null; // with AFA ticked: the same usage without AFA, to show what AFA adds
   perKwh: number;
   b: BillBreakdown;
 };
@@ -38,9 +38,14 @@ const TARIFF_STEP = 1500;
 const rm = (v: number, dp = 2) =>
   `RM ${v.toLocaleString(undefined, { minimumFractionDigits: dp, maximumFractionDigits: dp })}`;
 
-export const BillCurve: React.FC<BillCurveProps> = ({ thresholdKwh, afaRate, defaultIncludeAfa, currentUsage }) => {
+export const BillCurve: React.FC<BillCurveProps> = ({ thresholdKwh, afaRate: settingsAfaRate, defaultIncludeAfa, currentUsage }) => {
   const [includeAfa, setIncludeAfa] = useState(defaultIncludeAfa);
-  const [compare, setCompare] = useState(true);
+  // AFA rate typed here, in sen/kWh. '' = follow the Recommend page setting. Never saved back.
+  const [afaSenInput, setAfaSenInput] = useState('');
+  const settingsSen = +(settingsAfaRate * 100).toFixed(4);
+  const typedSen = afaSenInput.trim() === '' ? NaN : Number(afaSenInput);
+  const afaOverridden = Number.isFinite(typedSen) && typedSen >= 0;
+  const afaRate = afaOverridden ? typedSen / 100 : settingsAfaRate;
   const [range, setRange] = useState<number>(() =>
     RANGES.find(r => r >= Math.max(currentUsage * 1.25, thresholdKwh + 200)) ?? 3000
   );
@@ -59,7 +64,7 @@ export const BillCurve: React.FC<BillCurveProps> = ({ thresholdKwh, afaRate, def
     return {
       kwh,
       bill: b.finalTotal,
-      billAlt: compare ? calculateBill(kwh, 0, options(!includeAfa)).finalTotal : null,
+      billAlt: includeAfa ? calculateBill(kwh, 0, options(false)).finalTotal : null,
       perKwh: kwh > 0 ? b.finalTotal / kwh : 0,
       b,
     };
@@ -73,15 +78,15 @@ export const BillCurve: React.FC<BillCurveProps> = ({ thresholdKwh, afaRate, def
     [thresholdKwh, thresholdKwh + 1, TARIFF_STEP, TARIFF_STEP + 1].forEach(k => { if (k <= range) ks.add(k); });
     return Array.from(ks).filter(k => k > 0).sort((a, b) => a - b).map(priceAt);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [range, includeAfa, compare, thresholdKwh, afaRate]);
+  }, [range, includeAfa, thresholdKwh, afaRate]);
 
   const lookupKwh = Number(lookup);
   const lookupPoint = lookup !== '' && lookupKwh > 0 ? priceAt(lookupKwh) : null;
   const currentPoint = currentUsage > 0 ? priceAt(currentUsage) : null;
 
-  // What the readout shows: the pointer, else a typed lookup, else the customer's own usage.
+  // What the readout shows: the pointer, else a typed lookup, else the usage on the Calculator.
   const shown = hover ?? lookupPoint ?? currentPoint;
-  const shownLabel = hover ? 'At pointer' : lookupPoint ? 'Looked up' : 'Customer usage';
+  const shownLabel = hover ? 'At pointer' : lookupPoint ? 'Looked up' : 'Calculator usage';
 
   const handleMove = (state: any) => {
     const p = state?.activePayload?.[0]?.payload as Point | undefined;
@@ -117,15 +122,34 @@ export const BillCurve: React.FC<BillCurveProps> = ({ thresholdKwh, afaRate, def
               />
               Include AFA
             </label>
-            <label className="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm text-slate-600 cursor-pointer hover:bg-slate-50">
-              <input
-                type="checkbox"
-                checked={compare}
-                onChange={e => setCompare(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-              />
-              Compare {includeAfa ? 'without' : 'with'} AFA
-            </label>
+            {includeAfa && (
+              <div
+                className={`flex items-center gap-1.5 pl-3 pr-2 py-1.5 rounded-lg border text-sm ${afaOverridden ? 'bg-orange-50 border-orange-300' : 'bg-white border-slate-200'}`}
+                title="AFA rate for this graph only. Leave blank to follow the Recommend page setting."
+              >
+                <span className="text-slate-500 font-medium">Rate</span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  step={0.1}
+                  value={afaSenInput}
+                  onChange={e => setAfaSenInput(e.target.value)}
+                  placeholder={String(settingsSen)}
+                  className="w-16 px-2 py-1 rounded-md border border-slate-200 bg-white text-right font-mono font-bold text-slate-800 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-orange-400"
+                />
+                <span className="text-slate-500 text-xs">sen/kWh</span>
+                {afaOverridden && (
+                  <button
+                    onClick={() => setAfaSenInput('')}
+                    title={`Back to ${settingsSen} sen (Recommend setting)`}
+                    className="p-1 rounded-md text-orange-600 hover:bg-orange-100"
+                  >
+                    <RotateCcw size={14} />
+                  </button>
+                )}
+              </div>
+            )}
             <div className="flex bg-slate-100 p-1 rounded-lg">
               {RANGES.map(r => (
                 <button
@@ -155,7 +179,7 @@ export const BillCurve: React.FC<BillCurveProps> = ({ thresholdKwh, afaRate, def
             tone="blue"
             label="Monthly bill"
             value={rm(shown.bill)}
-            sub={shown.billAlt !== null ? `${includeAfa ? 'Without' : 'With'} AFA: ${rm(shown.billAlt)}` : undefined}
+            sub={shown.billAlt !== null ? (shown.bill > shown.billAlt ? `AFA adds ${rm(shown.bill - shown.billAlt)}` : 'AFA waived at this usage') : undefined}
           />
           <Stat
             icon={<Tag size={16} />}
@@ -178,10 +202,9 @@ export const BillCurve: React.FC<BillCurveProps> = ({ thresholdKwh, afaRate, def
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-500 mb-3">
           <Legend color="#2563eb" label={`Bill ${includeAfa ? 'with' : 'without'} AFA`} />
-          {compare && <Legend color="#94a3b8" dashed label={`Bill ${includeAfa ? 'without' : 'with'} AFA`} />}
+          {includeAfa && <Legend color="#94a3b8" dashed label="Bill without AFA" />}
           <Legend color="#f97316" line label={`${thresholdKwh} kWh threshold`} />
           {range > TARIFF_STEP && <Legend color="#a855f7" line label="1,500 kWh tariff step" />}
-          {currentPoint && currentUsage <= range && <Legend color="#10b981" dot label="Customer usage" />}
         </div>
 
         <div className="h-[360px] sm:h-[440px] w-full select-none">
@@ -203,6 +226,7 @@ export const BillCurve: React.FC<BillCurveProps> = ({ thresholdKwh, afaRate, def
                 dataKey="kwh"
                 type="number"
                 domain={[0, range]}
+                ticks={Array.from({ length: range / (range <= 1000 ? 250 : 500) + 1 }, (_, i) => i * (range <= 1000 ? 250 : 500))}
                 tickFormatter={fmtTick}
                 tick={{ fill: '#64748b', fontSize: 12 }}
                 axisLine={{ stroke: '#cbd5e1' }}
@@ -237,7 +261,7 @@ export const BillCurve: React.FC<BillCurveProps> = ({ thresholdKwh, afaRate, def
                 />
               )}
 
-              {compare && (
+              {includeAfa && (
                 <Line
                   type="linear"
                   dataKey="billAlt"
@@ -260,17 +284,6 @@ export const BillCurve: React.FC<BillCurveProps> = ({ thresholdKwh, afaRate, def
                 isAnimationActive={false}
               />
 
-              {currentPoint && currentUsage <= range && (
-                <ReferenceDot
-                  x={currentPoint.kwh}
-                  y={currentPoint.bill}
-                  r={7}
-                  fill="#10b981"
-                  stroke="#fff"
-                  strokeWidth={2}
-                  label={{ value: 'Customer', position: 'top', fill: '#047857', fontSize: 11, fontWeight: 700 }}
-                />
-              )}
             </ComposedChart>
           </ResponsiveContainer>
         </div>
@@ -384,7 +397,7 @@ const CurveTooltip = ({ active, payload, includeAfa }: any) => {
       </div>
       {p.billAlt !== null && (
         <div className="mt-2 pt-2 border-t border-slate-700 flex justify-between gap-4 text-slate-400">
-          <span>{includeAfa ? 'Without' : 'With'} AFA</span>
+          <span>Without AFA</span>
           <span className="font-mono">{rm(p.billAlt)}</span>
         </div>
       )}

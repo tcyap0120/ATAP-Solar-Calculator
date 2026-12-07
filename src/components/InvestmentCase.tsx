@@ -9,6 +9,7 @@ import { PANEL_WATTAGE, BATTERY_NOMINAL_KWH } from '../constants';
 import {
   captureFixedWidthElement, canvasToFile, downloadBlob, shareFile, copyImage, isTouchDevice,
 } from '../utils/shareImage';
+import { ShareReadySheet } from './ShareReadySheet';
 
 /**
  * Investment Case — a one-page portrait poster an agent generates for a specific customer and
@@ -229,7 +230,7 @@ export const InvestmentCase: React.FC = () => {
   const posterRef = useRef<HTMLDivElement>(null);
   // A rendered image waiting for a fresh tap. Phones only allow the share sheet from a tap, and
   // rendering the poster takes long enough that the original tap has expired by the time it's done.
-  const [prepared, setPrepared] = useState<{ file: File; url: string } | null>(null);
+  const [prepared, setPrepared] = useState<File | null>(null);
   const [previewScale, setPreviewScale] = useState(1);
   const [posterHeight, setPosterHeight] = useState(0);
   const previewWrapRef = useRef<HTMLDivElement>(null);
@@ -245,8 +246,6 @@ export const InvestmentCase: React.FC = () => {
     setUsage(v);
     setBill(Math.round(calculateBill(v).finalTotal));
   };
-
-  useEffect(() => () => { if (prepared) URL.revokeObjectURL(prepared.url); }, [prepared]);
 
   useEffect(() => {
     if (!toast) return;
@@ -365,7 +364,7 @@ export const InvestmentCase: React.FC = () => {
 
   const shareText = `${t.headline} — ${t.annualSaving}: RM ${fmt(annualSaving)}`;
 
-  const openPrepared = (file: File) => setPrepared({ file, url: URL.createObjectURL(file) });
+  const openPrepared = (file: File) => setPrepared(file);
 
   const runExport = async (mode: 'download' | 'share') => {
     if (busy || !posterRef.current) return;
@@ -411,14 +410,6 @@ export const InvestmentCase: React.FC = () => {
     } finally {
       setBusy(null);
     }
-  };
-
-  // Called straight from a tap on the ready sheet, so the share sheet is allowed to open.
-  const sharePrepared = async () => {
-    if (!prepared) return;
-    const result = await shareFile(prepared.file, { title: t.headline, text: shareText });
-    if (result === 'shared') setPrepared(null);
-    else if (result === 'unsupported' || result === 'blocked') downloadBlob(prepared.file, fileName);
   };
 
   const resetOverrides = () => {
@@ -643,48 +634,13 @@ export const InvestmentCase: React.FC = () => {
       </div>
 
       {prepared && (
-        <div
-          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
-          onClick={() => setPrepared(null)}
-        >
-          <div
-            className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden"
-            onClick={e => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200">
-              <span className="font-bold text-slate-800 text-sm">
-                {lang === 'zh' ? '图片已准备好' : 'Image ready'}
-              </span>
-              <button onClick={() => setPrepared(null)} className="text-slate-400 hover:text-slate-700">
-                <X size={18} />
-              </button>
-            </div>
-            <div className="overflow-auto bg-slate-100 p-3">
-              <img src={prepared.url} alt={t.headline} className="w-full h-auto rounded-lg shadow" />
-            </div>
-            <p className="px-4 pt-3 text-xs text-slate-500">
-              {lang === 'zh'
-                ? '点击“分享 / 保存”，然后选择 WhatsApp 或“存储图像”。也可以长按图片保存。'
-                : 'Tap Share / Save, then pick WhatsApp or "Save Image". You can also long-press the image to save it.'}
-            </p>
-            <div className="flex gap-2 p-4">
-              <button
-                onClick={sharePrepared}
-                className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-lg text-sm font-bold"
-              >
-                <Share2 size={16} />
-                {lang === 'zh' ? '分享 / 保存' : 'Share / Save'}
-              </button>
-              <button
-                onClick={() => downloadBlob(prepared.file, fileName)}
-                className="flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-bold"
-              >
-                <Download size={16} />
-                {lang === 'zh' ? '下载' : 'Download'}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ShareReadySheet
+          file={prepared}
+          lang={lang}
+          title={t.headline}
+          text={shareText}
+          onClose={() => setPrepared(null)}
+        />
       )}
 
       {toast && (

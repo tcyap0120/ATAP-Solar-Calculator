@@ -7,6 +7,8 @@ import { SYSTEM_PRICING, BATTERY_CAPACITY_KWH, BATTERY_NOMINAL_KWH, PEAK_SUN_HOU
 import { Zap, Sun, DollarSign, Home, Check, Battery, Info, BarChart3, PiggyBank, Target, PenTool, ShieldCheck, Compass, ChevronDown, ChevronUp, TrendingUp, AlertTriangle, RefreshCw, MessageCircle, Copy, X, Plus, Minus, Table2, Download, Globe, User, Phone, ArrowUpCircle, CheckCircle2, Share2, Loader2, Settings } from 'lucide-react';
 import { RecommendationResult } from '../types';
 import html2canvas from 'html2canvas';
+import { canvasToFile, downloadBlob, shareFile, copyImage, isTouchDevice } from '../utils/shareImage';
+import { ShareReadySheet } from './ShareReadySheet';
 
 /** Promo deadline shown in the WhatsApp message. Stored as YYYY-MM-DD, persisted per browser. */
 const PROMO_DEADLINE_KEY = 'solar_promoDeadline';
@@ -2204,6 +2206,7 @@ const ComparisonModal: React.FC<ComparisonModalProps> = ({
 }) => {
   const tableRef = useRef<HTMLDivElement>(null);
   const [customerName, setCustomerName] = useState('');
+  const [clientName, setClientName] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [showTenYearSavings, setShowTenYearSavings] = useState(false);
   const [showTenYearGrossSavings, setShowTenYearGrossSavings] = useState(false);
@@ -2211,6 +2214,9 @@ const ComparisonModal: React.FC<ComparisonModalProps> = ({
   const [showNewExport, setShowNewExport] = useState(false);
   const [busy, setBusy] = useState<null | 'download' | 'share'>(null);
   const [toast, setToast] = useState<{ text: string; whatsapp?: boolean } | null>(null);
+  // Rendered image waiting for a fresh tap (phones block the share sheet once the original tap
+  // has expired, which it has by the time the table is rendered).
+  const [prepared, setPrepared] = useState<File | null>(null);
 
   useEffect(() => {
     if (!toast) return;
@@ -2218,7 +2224,7 @@ const ComparisonModal: React.FC<ComparisonModalProps> = ({
     return () => clearTimeout(t);
   }, [toast]);
 
-  const imageFileName = `Solar-Comparison-${new Date().toISOString().slice(0, 10)}.jpg`;
+  const imageFileName = `Solar-Comparison-${clientName.trim() ? clientName.trim().replace(/[^\w一-龥-]+/g, '_') + '-' : ''}${new Date().toISOString().slice(0, 10)}.jpg`;
 
   /**
    * Render the comparison table to a canvas at desktop width, regardless of the device
@@ -2247,6 +2253,8 @@ const ComparisonModal: React.FC<ComparisonModalProps> = ({
       pointerEvents: 'none',
       transform: 'none',
     });
+    // Optional fields left blank are left out of the image entirely.
+    clone.querySelectorAll('[data-export-hide="true"]').forEach(e => e.remove());
     // Strip overflow/size clipping from every descendant
     clone.querySelectorAll<HTMLElement>('*').forEach(e => {
       e.style.overflow = 'visible';
@@ -2289,22 +2297,20 @@ const ComparisonModal: React.FC<ComparisonModalProps> = ({
     }
   };
 
-  const canvasToBlob = (canvas: HTMLCanvasElement, type: string, quality?: number) =>
-    new Promise<Blob | null>(resolve => canvas.toBlob(b => resolve(b), type, quality));
-
-  const saveCanvas = (canvas: HTMLCanvasElement) => {
-    const link = document.createElement('a');
-    link.download = imageFileName;
-    link.href = canvas.toDataURL('image/jpeg', 0.95);
-    link.click();
-  };
+  const shareTitle = language === 'zh' ? '太阳能方案比较' : 'Solar Plan Comparison';
+  const shareText = `${shareTitle} — RM${currentBill}/${language === 'zh' ? '月' : 'mo'} (${usageKwh} kWh)`;
 
   const handleDownload = async () => {
     if (busy) return;
     setBusy('download');
     try {
       const canvas = await captureCanvas();
-      if (canvas) saveCanvas(canvas);
+      if (!canvas) return;
+      const file = await canvasToFile(canvas, imageFileName);
+      // Phones can't reliably download to the gallery (iOS especially): show the image with a
+      // Share / Save button instead, plus long-press.
+      if (isTouchDevice()) setPrepared(file);
+      else downloadBlob(file, imageFileName);
     } catch (err) {
       console.error('Failed to download image', err);
       alert('Failed to download image. Please try again.');
@@ -2315,12 +2321,10 @@ const ComparisonModal: React.FC<ComparisonModalProps> = ({
 
   /**
    * Send the comparison image straight to WhatsApp (or whatever the OS offers).
-   *
-   * Degrades in three steps so it does something useful everywhere:
-   *   1. Phones: hands a real File to the OS share sheet, so the image lands in a WhatsApp
-   *      chat as a photo without ever touching the gallery.
-   *   2. Desktop: copies the image to the clipboard — one Ctrl+V into WhatsApp Web sends it.
-   *   3. Anything else: saves the file and points the agent at WhatsApp Web to attach it.
+   *   1. Phones: the OS share sheet with the image as a real file. If the phone blocks it because
+   *      rendering outlasted the tap, the Image ready sheet lets one more tap share it.
+   *   2. Desktop: copy to the clipboard — one Ctrl+V into WhatsApp Web sends it.
+   *   3. Anything else: save the file to attach by hand.
    */
   const handleShare = async () => {
     if (busy) return;
@@ -2328,46 +2332,26 @@ const ComparisonModal: React.FC<ComparisonModalProps> = ({
     try {
       const canvas = await captureCanvas();
       if (!canvas) return;
+      const file = await canvasToFile(canvas, imageFileName);
 
-      const nav = navigator as any;
-      const title = language === 'zh' ? '太阳能方案比较' : 'Solar Plan Comparison';
-      const text = `${title} — RM${currentBill}/${language === 'zh' ? '月' : 'mo'} (${usageKwh} kWh)`;
-
-      // 1. Native share sheet with the image as a real attachment.
-      const jpeg = await canvasToBlob(canvas, 'image/jpeg', 0.95);
-      if (jpeg && nav.share && nav.canShare) {
-        const file = new File([jpeg], imageFileName, { type: 'image/jpeg' });
-        if (nav.canShare({ files: [file] })) {
-          try {
-            await nav.share({ files: [file], title, text });
-            return;
-          } catch (err: any) {
-            // Dismissing the share sheet is a completed interaction, not a failure.
-            if (err?.name === 'AbortError') return;
-            // Anything else: fall through to the clipboard.
-          }
-        }
+      const result = await shareFile(file, { title: shareTitle, text: shareText });
+      if (result === 'shared' || result === 'dismissed') return;
+      if (result === 'blocked' || isTouchDevice()) {
+        setPrepared(file);
+        return;
       }
 
-      // 2. Clipboard — WhatsApp Web accepts a pasted image.
-      try {
-        const png = await canvasToBlob(canvas, 'image/png');
-        if (png && nav.clipboard?.write && typeof ClipboardItem !== 'undefined') {
-          await nav.clipboard.write([new ClipboardItem({ 'image/png': png })]);
-          setToast({
-            text: language === 'zh'
-              ? '图片已复制。在 WhatsApp 聊天中按 Ctrl+V 粘贴发送。'
-              : 'Image copied. Paste it into a WhatsApp chat with Ctrl+V.',
-            whatsapp: true,
-          });
-          return;
-        }
-      } catch {
-        // Clipboard blocked (permissions, insecure context) — fall through to saving.
+      if (await copyImage(canvas)) {
+        setToast({
+          text: language === 'zh'
+            ? '图片已复制。在 WhatsApp 聊天中按 Ctrl+V 粘贴发送。'
+            : 'Image copied. Paste it into a WhatsApp chat with Ctrl+V.',
+          whatsapp: true,
+        });
+        return;
       }
 
-      // 3. Save the file so it can be attached manually.
-      saveCanvas(canvas);
+      downloadBlob(file, imageFileName);
       setToast({
         text: language === 'zh'
           ? '图片已保存。在 WhatsApp 中作为附件发送。'
@@ -2495,6 +2479,18 @@ const ComparisonModal: React.FC<ComparisonModalProps> = ({
             </div>
 
             {/* Inputs for Image Export */}
+            <div className="mb-6 px-0 sm:px-2" data-export-hide={clientName.trim() ? undefined : 'true'}>
+              <label className="block text-[10px] text-slate-400 uppercase font-bold tracking-wider mb-1 flex items-center gap-1">
+                <User size={12} /> {language === 'zh' ? '客户' : 'Prepared For'}
+              </label>
+              <input
+                type="text"
+                value={clientName}
+                onChange={(e) => setClientName(e.target.value)}
+                placeholder={language === 'zh' ? '输入客户姓名 (可选)' : 'Enter Client Name (Optional)'}
+                className="w-full min-w-0 bg-transparent border-b-2 border-slate-300 focus:border-blue-500 outline-none py-2 text-lg sm:text-2xl text-slate-900 font-bold placeholder:text-slate-300 placeholder:font-semibold transition-colors"
+              />
+            </div>
             <div className="mb-6 sm:mb-8 grid grid-cols-1 sm:grid-cols-2 gap-6 sm:gap-8 px-0 sm:px-2 border-b border-slate-100 pb-6 sm:pb-8">
               <div className="relative min-w-0">
                 <label className="block text-[10px] text-slate-400 uppercase font-bold tracking-wider mb-1 flex items-center gap-1">
@@ -2819,6 +2815,16 @@ const ComparisonModal: React.FC<ComparisonModalProps> = ({
           </div>
         )}
       </div>
+
+      {prepared && (
+        <ShareReadySheet
+          file={prepared}
+          lang={language === 'zh' ? 'zh' : 'en'}
+          title={shareTitle}
+          text={shareText}
+          onClose={() => setPrepared(null)}
+        />
+      )}
     </div>
   );
 };
