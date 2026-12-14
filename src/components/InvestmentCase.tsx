@@ -508,6 +508,11 @@ export const InvestmentCase: React.FC = () => {
               <option value="cc60">{lang === 'zh' ? '分期 60 期' : '60m Installment'}</option>
               <option value="cash">{lang === 'zh' ? '现金' : 'Cash'}</option>
             </select>
+            {plan === 'cc60' && (
+              <p className="mt-1 text-[9px] leading-tight text-slate-400">
+                Only applied for Maybank, PBB, HLB, StandChart
+              </p>
+            )}
           </Field>
 
           <Field

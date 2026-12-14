@@ -1962,6 +1962,7 @@ const RecommendationCard: React.FC<RecommendationCardProps> = ({
 
               {/* 60-month plan — hidden by default, revealed on click. */}
               {show60mCC ? (
+                <div>
                 <button
                   onClick={() => setShow60mCC(false)}
                   className="w-full flex justify-between items-baseline group"
@@ -1976,6 +1977,10 @@ const RecommendationCard: React.FC<RecommendationCardProps> = ({
                     RM {viewResult.systemCostCC60.toLocaleString()}
                   </span>
                 </button>
+                <p className="mt-0.5 text-[9px] leading-tight text-slate-400 text-left">
+                  Only applied for Maybank, PBB, HLB, StandChart
+                </p>
+                </div>
               ) : (
                 <button
                   onClick={() => setShow60mCC(true)}
