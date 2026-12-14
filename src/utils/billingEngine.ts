@@ -27,7 +27,9 @@ import {
   THREE_PHASE_INVERTER_UPGRADE_10_TO_12KW_RM,
   THREE_PHASE_INVERTER_UPGRADE_12_TO_15KW_RM,
   THREE_PHASE_INVERTER_UPGRADE_15_TO_20KW_RM,
-  THREE_PHASE_INVERTER_UPGRADE_20_TO_25KW_RM
+  THREE_PHASE_INVERTER_UPGRADE_20_TO_25KW_RM,
+  THREE_PHASE_INVERTER_UPGRADE_25_TO_30KW_RM,
+  THREE_PHASE_INVERTER_UPGRADE_30_TO_35KW_RM
 } from '../constants';
 import { BillBreakdown, SimulationResult, PricingTier } from '../types';
 
@@ -332,12 +334,12 @@ export interface CalculateSystemCostOptions {
  * final figure with this function. Never add to or subtract from a CC price directly: to show a
  * "before discount" CC, derive it from the corresponding "before discount" CASH.
  */
-export const CC_DIVISOR = 0.925;
+export const CC_DIVISOR = 0.922; // 36-month plan
 export const deriveCcFromCash = (cash: number): number =>
   Math.ceil(cash / CC_DIVISOR / 10) * 10;
 
 /** 60-month credit-card plan: same derivation, lower divisor. */
-export const CC_60M_DIVISOR = 0.9;
+export const CC_60M_DIVISOR = 0.88;
 export const deriveCc60FromCash = (cash: number): number =>
   Math.ceil(cash / CC_60M_DIVISOR / 10) * 10;
 
@@ -361,7 +363,7 @@ export const getAugustPromoBatteryDiscount = (batteries: number): number =>
 
 /**
  * Total August Promo discount. Like every other discount it comes off cash, and the CC price is
- * then derived from the reduced cash — so CC always stays at cash / 0.925.
+ * then derived from the reduced cash — so CC always stays at cash / CC_DIVISOR.
  */
 export const getAugustPromoDiscount = (
   batteries: number,
@@ -465,14 +467,29 @@ export const calculateSystemCost = (
         isUpgraded = true;
       }
 
-      // The 20 kWac sheet tiers run 41–60 panels, but from 50 panels the array outgrows the
-      // inverter, so it steps up to 25 kWac. Driven by panel count rather than a kWp limit
-      // because that is how the rule is quoted. Tiers 61+ already ship 25 kWac from the sheet,
-      // so the upper bound never actually bites — it is stated to keep the rule readable.
-      if (inverterSize.includes("20 kWac") && panels >= 50 && panels <= 60) {
-        inverterSize = "25 kWac Three Phase";
-        upgradeCost += THREE_PHASE_INVERTER_UPGRADE_20_TO_25KW_RM;
-        isUpgraded = true;
+      // Panel-count upgrades for the 20 kWac (41–60) and 25 kWac (61–75) sheet tiers. Multi-step
+      // upgrades charge every step on the way (20→30 = 20→25 + 25→30). Driven by panel count
+      // because that is how the rule is quoted; the sales rep can remove it on the plan card.
+      if (inverterSize.includes("20 kWac")) {
+        if (panels >= 45 && panels <= 57) {
+          inverterSize = "25 kWac Three Phase";
+          upgradeCost += THREE_PHASE_INVERTER_UPGRADE_20_TO_25KW_RM;
+          isUpgraded = true;
+        } else if (panels >= 58 && panels <= 60) {
+          inverterSize = "30 kWac Three Phase";
+          upgradeCost += THREE_PHASE_INVERTER_UPGRADE_20_TO_25KW_RM + THREE_PHASE_INVERTER_UPGRADE_25_TO_30KW_RM;
+          isUpgraded = true;
+        }
+      } else if (inverterSize.includes("25 kWac")) {
+        if (panels >= 61 && panels <= 69) {
+          inverterSize = "30 kWac Three Phase";
+          upgradeCost += THREE_PHASE_INVERTER_UPGRADE_25_TO_30KW_RM;
+          isUpgraded = true;
+        } else if (panels >= 70 && panels <= 75) {
+          inverterSize = "35 kWac Three Phase";
+          upgradeCost += THREE_PHASE_INVERTER_UPGRADE_25_TO_30KW_RM + THREE_PHASE_INVERTER_UPGRADE_30_TO_35KW_RM;
+          isUpgraded = true;
+        }
       }
     }
 
