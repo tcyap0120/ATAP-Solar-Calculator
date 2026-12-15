@@ -150,11 +150,11 @@ export const SYSTEM_PRICING: PricingTier[] = [
   // so cashPrice/ccPrice here ARE the three-phase prices and inverterSize is already a
   // three-phase unit. No threePhase* overrides, which keeps calculateSystemCost on its
   // cascading-upgrade branch in calculateSystemCost.
-  { panels: 41, kwp: 26.65, inverterSize: "20 kWac Three Phase", cashPrice: 47070, ccPrice: 51060 },
-  { panels: 42, kwp: 27.30, inverterSize: "20 kWac Three Phase", cashPrice: 47780, ccPrice: 51830 },
-  { panels: 43, kwp: 27.95, inverterSize: "20 kWac Three Phase", cashPrice: 48480, ccPrice: 52590 },
-  { panels: 44, kwp: 28.60, inverterSize: "20 kWac Three Phase", cashPrice: 49190, ccPrice: 53360 },
-  { panels: 45, kwp: 29.25, inverterSize: "20 kWac Three Phase", cashPrice: 49970, ccPrice: 54200 },
+  { panels: 41, kwp: 26.65, inverterSize: "15 kWac Three Phase", cashPrice: 47070, ccPrice: 51060 },
+  { panels: 42, kwp: 27.30, inverterSize: "15 kWac Three Phase", cashPrice: 47780, ccPrice: 51830 },
+  { panels: 43, kwp: 27.95, inverterSize: "15 kWac Three Phase", cashPrice: 48480, ccPrice: 52590 },
+  { panels: 44, kwp: 28.60, inverterSize: "15 kWac Three Phase", cashPrice: 49190, ccPrice: 53360 },
+  { panels: 45, kwp: 29.25, inverterSize: "15 kWac Three Phase", cashPrice: 49970, ccPrice: 54200 },
   { panels: 46, kwp: 29.90, inverterSize: "20 kWac Three Phase", cashPrice: 51710, ccPrice: 56090 },
   { panels: 47, kwp: 30.55, inverterSize: "20 kWac Three Phase", cashPrice: 52430, ccPrice: 56870 },
   { panels: 48, kwp: 31.20, inverterSize: "20 kWac Three Phase", cashPrice: 53130, ccPrice: 57630 },
