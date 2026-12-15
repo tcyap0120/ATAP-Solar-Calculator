@@ -92,7 +92,7 @@ export const AUGUST_PROMO_BATTERY_UNIT_DISCOUNT = 1200;
  * the increment from manual to auto, charged once per system, not per battery.
  */
 export const AUTO_BACKUP_BOX_UPGRADE_SINGLE_PHASE_RM = 800;
-export const AUTO_BACKUP_BOX_UPGRADE_THREE_PHASE_RM = 1500;
+export const AUTO_BACKUP_BOX_UPGRADE_THREE_PHASE_RM = 1250;
 
 /**
  * Highest panel count the single-phase sheet prices (8 kWac single-phase inverter).
