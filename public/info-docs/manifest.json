@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T00:36:19.372Z",
+  "generatedAt": "2026-12-15T01:23:34.690Z",
   "docs": [
     {
       "id": "amcharge-ev-charger-datasheet-pdf",
@@ -23,11 +23,11 @@
       "file": "CableLink AC Cable DataSheet.pdf"
     },
     {
-      "id": "cc-installment-plan-jpeg",
-      "title": "CC Installment Plan",
+      "id": "cc-banks-installment-plan-23112026-jpeg",
+      "title": "CC Banks Installment Plan_23112026",
       "category": "General",
       "type": "image",
-      "file": "CC Installment Plan.jpeg"
+      "file": "CC Banks Installment Plan_23112026.jpeg"
     },
     {
       "id": "fonrich-optimizer-datasheet-pdf",
@@ -322,6 +322,13 @@
       "category": "General",
       "type": "pdf",
       "file": "Helukabel SOLARFLEX-X H1Z2Z2-K.pdf"
+    },
+    {
+      "id": "power-outage-cn-pdf",
+      "title": "Power Outage_CN",
+      "category": "General",
+      "type": "pdf",
+      "file": "Power Outage_CN.pdf"
     },
     {
       "id": "power-outage-en-pdf",
