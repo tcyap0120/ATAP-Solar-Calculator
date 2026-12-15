@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T01:23:34.690Z",
+  "generatedAt": "2026-12-15T10:22:45.131Z",
   "docs": [
     {
       "id": "amcharge-ev-charger-datasheet-pdf",
@@ -336,6 +336,13 @@
       "category": "General",
       "type": "pdf",
       "file": "Power Outage_EN.pdf"
+    },
+    {
+      "id": "seda-cert-lengrongchen-astern-pdf",
+      "title": "SEDA Cert - LengRongChen Astern",
+      "category": "General",
+      "type": "pdf",
+      "file": "SEDA Cert - LengRongChen Astern.pdf"
     },
     {
       "id": "trina-650w-neg19rc-20-datasheet-pdf",
