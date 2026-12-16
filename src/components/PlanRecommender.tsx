@@ -1839,7 +1839,7 @@ const RecommendationCard: React.FC<RecommendationCardProps> = ({
             <AlertTriangle size={14} className="mt-0.5 shrink-0 text-red-600" />
             <div>
               <span className="font-bold block mb-0.5">Single Phase Limit Exceeded</span>
-              Single-phase limits exceeded: max 11 panels without battery, or 14 panels with battery.
+              Single-phase limits exceeded: max 11 panels without battery, or 14 panels with battery, CCC (+RM1000) required
             </div>
           </div>
         )}
