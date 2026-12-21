@@ -338,10 +338,40 @@ export const CC_DIVISOR = 0.922; // 36-month plan
 export const deriveCcFromCash = (cash: number): number =>
   Math.ceil(cash / CC_DIVISOR / 10) * 10;
 
-/** 60-month credit-card plan: same derivation, lower divisor. */
+/** 60-month credit-card plan: same derivation, lower divisor. Default (engine) divisor = CIMB terminal. */
 export const CC_60M_DIVISOR = 0.88;
-export const deriveCc60FromCash = (cash: number): number =>
-  Math.ceil(cash / CC_60M_DIVISOR / 10) * 10;
+export const deriveCc60FromCash = (cash: number, divisor: number = CC_60M_DIVISOR): number =>
+  Math.ceil(cash / divisor / 10) * 10;
+
+/**
+ * 60-month CC divisors differ by bank and by how the card is charged:
+ *   terminal — client swipes the card physically on the card terminal machine
+ *   link     — client pays online through a payment link
+ */
+export type Cc60Channel = 'terminal' | 'link';
+export interface Cc60Bank {
+  id: string;
+  bank: string;
+  channel: Cc60Channel;
+  divisor: number;
+}
+export const CC_60M_BANKS: Cc60Bank[] = [
+  { id: 'terminal_hsbc', bank: 'HSBC', channel: 'terminal', divisor: 0.862 },
+  { id: 'terminal_cimb', bank: 'CIMB', channel: 'terminal', divisor: 0.88 },
+  { id: 'terminal_scb', bank: 'Standard Chartered', channel: 'terminal', divisor: 0.892 },
+  { id: 'terminal_maybank', bank: 'Maybank', channel: 'terminal', divisor: 0.9 },
+  { id: 'terminal_pbb', bank: 'Public Bank', channel: 'terminal', divisor: 0.91 },
+  { id: 'terminal_hlb', bank: 'Hong Leong Bank', channel: 'terminal', divisor: 0.928 },
+  { id: 'link_hlb', bank: 'Hong Leong Bank', channel: 'link', divisor: 0.975 },
+  { id: 'link_pbb', bank: 'Public Bank', channel: 'link', divisor: 0.905 },
+];
+
+/**
+ * 60-month price for one bank from a FINAL cash price that already has the flat SuRIA rebate
+ * deducted: the rebate is lifted out before deriving and taken off again after, as everywhere else.
+ */
+export const deriveCc60ForBank = (cashAfterRebate: number, rebate: number, divisor: number): number =>
+  deriveCc60FromCash(cashAfterRebate + rebate, divisor) - rebate;
 
 /**
  * System-level RM discount when the August Promo is active. With a battery both phases get the

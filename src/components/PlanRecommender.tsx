@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { simulateSolar, getKwhFromBill, calculateSystemCost, calculateBill, getAugustPromoDiscount, deriveCcFromCash, deriveCc60FromCash, BillOptions } from '../utils/billingEngine';
+import { simulateSolar, getKwhFromBill, calculateSystemCost, calculateBill, getAugustPromoDiscount, deriveCcFromCash, deriveCc60FromCash, deriveCc60ForBank, CC_60M_BANKS, Cc60Bank, BillOptions } from '../utils/billingEngine';
 import { InputNumber } from './InputNumber';
 import { InputSlider } from './InputSlider';
 import { SYSTEM_PRICING, BATTERY_CAPACITY_KWH, BATTERY_NOMINAL_KWH, PEAK_SUN_HOURS, PANEL_WATTAGE, AUTO_BACKUP_BOX_UPGRADE_SINGLE_PHASE_RM, AUTO_BACKUP_BOX_UPGRADE_THREE_PHASE_RM, THREE_PHASE_NO_BATTERY_MAX_PANELS, AFA_RATE, AFA_WAIVER_THRESHOLD } from '../constants';
@@ -12,6 +12,8 @@ import { ShareReadySheet } from './ShareReadySheet';
 
 /** Promo deadline shown in the WhatsApp message. Stored as YYYY-MM-DD, persisted per browser. */
 const PROMO_DEADLINE_KEY = 'solar_promoDeadline';
+/** Banks whose 60-month CC price is added to the WhatsApp message (empty = none). Persisted per browser. */
+const WA_60M_BANKS_KEY = 'solar_wa60mBanks';
 
 // Agent-adjustable calculation settings for this page, remembered across sessions.
 const RECOMMENDER_SETTINGS_KEY = 'solar_recommenderSettings';
@@ -191,6 +193,21 @@ export const PlanRecommender: React.FC<PlanRecommenderProps> = ({
   useEffect(() => {
     localStorage.setItem(PROMO_DEADLINE_KEY, promoDeadline);
   }, [promoDeadline]);
+
+  // 60-month CC price in the WhatsApp message is opt-in: the agent picks which bank(s) to quote.
+  const [wa60mBanks, setWa60mBanks] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(WA_60M_BANKS_KEY) || '[]');
+      return Array.isArray(saved) ? saved.filter((id: string) => CC_60M_BANKS.some(b => b.id === id)) : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    localStorage.setItem(WA_60M_BANKS_KEY, JSON.stringify(wa60mBanks));
+  }, [wa60mBanks]);
+  const toggleWa60mBank = (id: string) =>
+    setWa60mBanks(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
 
   // State to track edited plans { id: RecommendationResult }
   const [editedPlans, setEditedPlans] = useState<Record<string, RecommendationResult>>({});
@@ -566,8 +583,27 @@ export const PlanRecommender: React.FC<PlanRecommenderProps> = ({
 
     // 0% CC prices are billed over 36 months. Round the monthly UP to the sen so the 36
     // payments always cover the price (1138.8544 -> 1138.86).
-    const monthlyInstallment = (total: number) =>
-      (Math.ceil((total / 36) * 100) / 100).toFixed(2);
+    const monthlyInstallment = (total: number, months = 36) =>
+      (Math.ceil((total / months) * 100) / 100).toFixed(2);
+
+    // Selected 60-month banks, in the table order (terminal first, then payment link).
+    const banks60m: Cc60Bank[] = CC_60M_BANKS.filter(b => wa60mBanks.includes(b.id));
+    const channelLabel = (b: Cc60Bank) =>
+      lang === 'zh'
+        ? (b.channel === 'terminal' ? '刷卡机' : '网上付款链接')
+        : (b.channel === 'terminal' ? 'Card Terminal' : 'Payment Link');
+    // 60m lines quote the pre-rebate price, like the 36m promo line above them.
+    const cc60Lines = (cashBeforeRebate: number) => {
+      if (banks60m.length === 0) return '';
+      let out = lang === 'zh' ? `📌60个月零利息分期：\n` : `📌0% Interest / 60m:\n`;
+      banks60m.forEach(b => {
+        const price = deriveCc60FromCash(cashBeforeRebate, b.divisor);
+        out += lang === 'zh'
+          ? `- ${b.bank}（${channelLabel(b)}）：RM${price.toLocaleString()}，每月 RM${monthlyInstallment(price, 60)}\n`
+          : `- ${b.bank} (${channelLabel(b)}): RM${price.toLocaleString()}, Monthly RM${monthlyInstallment(price, 60)}\n`;
+      });
+      return out;
+    };
 
     plansToInclude.forEach((plan, index) => {
       // Extra blank line between plans. Prepended rather than appended so the gap before the
@@ -617,6 +653,7 @@ export const PlanRecommender: React.FC<PlanRecommenderProps> = ({
         msg += `📌每年预计节省电费：约 RM${roundedAnnualSavings}+-\n`;
         msg += `📌限时优惠价：RM${ccBeforeRebate.toLocaleString()}（可零利息分期付款36个月）\n`;
         msg += `- 每月供付 RM${monthlyInstallment(ccBeforeRebate)}\n`;
+        msg += cc60Lines(cashBeforeRebate);
         msg += `📌现金优惠价：RM${cashBeforeRebate.toLocaleString()}\n`;
         if (suriaHomeRebate) {
           msg += `\n🎉RM${suriaRebateAmt.toLocaleString()}津贴后价格: *RM${r.systemCostCC.toLocaleString()}*\n`;
@@ -628,6 +665,7 @@ export const PlanRecommender: React.FC<PlanRecommenderProps> = ({
         msg += `📌Est. Annual Savings: ~RM${roundedAnnualSavings}+-\n`;
         msg += `📌Promo Price: RM${ccBeforeRebate.toLocaleString()} (0% Interest / 36m)\n`;
         msg += `- Monthly Installment RM${monthlyInstallment(ccBeforeRebate)}\n`;
+        msg += cc60Lines(cashBeforeRebate);
         msg += `📌Cash Price: RM${cashBeforeRebate.toLocaleString()}\n`;
         if (suriaHomeRebate) {
           msg += `\n🎉After RM${suriaRebateAmt.toLocaleString()} Rebate (CC): *RM${r.systemCostCC.toLocaleString()}*\n`;
@@ -670,7 +708,7 @@ export const PlanRecommender: React.FC<PlanRecommenderProps> = ({
     }
 
     return msg;
-  }, [recommendations, manualResult, currentModeSelectedPlans, getActivePlanData, billAmount, usageKwh, daytimePercent, phase, roofMaxPanels, selectionRule, augustPromo, suriaHomeRebate, promoDeadline, panelWattage]);
+  }, [recommendations, manualResult, currentModeSelectedPlans, getActivePlanData, billAmount, usageKwh, daytimePercent, phase, roofMaxPanels, selectionRule, augustPromo, suriaHomeRebate, promoDeadline, panelWattage, wa60mBanks]);
 
   // Keep WhatsApp message in sync: if settings change while the modal is open, regenerate.
   useEffect(() => {
@@ -1356,6 +1394,43 @@ export const PlanRecommender: React.FC<PlanRecommenderProps> = ({
             </div>
 
             <div className="p-4 flex-1 overflow-auto bg-slate-50">
+              {/* Optional 60-month CC prices: tick the bank(s) to quote. */}
+              <div className="mb-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-600">
+                    {language === 'zh' ? '加入 60 个月分期价格' : 'Add 60m CC price'}
+                  </span>
+                  {wa60mBanks.length > 0 && (
+                    <button onClick={() => setWa60mBanks([])} className="text-[11px] font-semibold text-slate-400 hover:text-slate-600">
+                      {language === 'zh' ? '清除' : 'Clear'}
+                    </button>
+                  )}
+                </div>
+                {(['terminal', 'link'] as const).map(channel => (
+                  <div key={channel} className="mt-2">
+                    <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                      {channel === 'terminal'
+                        ? (language === 'zh' ? '刷卡机（需亲自刷卡）' : 'Card Terminal · swipe in person')
+                        : (language === 'zh' ? '付款链接（网上付款）' : 'Payment Link · pay online')}
+                    </div>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {CC_60M_BANKS.filter(b => b.channel === channel).map(b => {
+                        const on = wa60mBanks.includes(b.id);
+                        return (
+                          <button
+                            key={b.id}
+                            onClick={() => toggleWa60mBank(b.id)}
+                            className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors ${on ? 'border-green-500 bg-green-50 text-green-700' : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50'}`}
+                          >
+                            {on && <Check size={12} className="inline mr-1 -mt-0.5" />}
+                            {b.bank}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
               <textarea
                 className="w-full h-64 p-4 text-sm font-mono border border-slate-200 rounded-xl focus:ring-2 focus:ring-green-500/20 focus:border-green-500 outline-none resize-none leading-relaxed text-slate-700 shadow-inner"
                 value={generatedMessage}
@@ -1960,26 +2035,38 @@ const RecommendationCard: React.FC<RecommendationCardProps> = ({
                 <span className="font-mono font-bold text-slate-800 text-base">RM {viewResult.systemCostCC.toLocaleString()}</span>
               </div>
 
-              {/* 60-month plan — hidden by default, revealed on click. */}
+              {/* 60-month plan — hidden by default, revealed on click. Rate depends on bank + channel. */}
               {show60mCC ? (
                 <div>
-                <button
-                  onClick={() => setShow60mCC(false)}
-                  className="w-full flex justify-between items-baseline group"
-                  title="Hide 60m CC price"
-                >
-                  <span className="text-xs text-slate-500 flex items-baseline gap-1">
-                    60m CC Price
-                    <span className="text-[10px] text-slate-400">60m · RM {(viewResult.systemCostCC60 / 60).toLocaleString(undefined, { maximumFractionDigits: 0 })}/mo</span>
-                    <ChevronUp size={11} className="self-center text-slate-300 group-hover:text-slate-500 transition-colors" />
-                  </span>
-                  <span className="font-mono font-bold text-slate-800 text-base">
-                    RM {viewResult.systemCostCC60.toLocaleString()}
-                  </span>
-                </button>
-                <p className="mt-0.5 text-[9px] leading-tight text-slate-400 text-left">
-                  Only applied for Maybank, PBB, HLB, StandChart
-                </p>
+                  <button
+                    onClick={() => setShow60mCC(false)}
+                    className="w-full flex justify-between items-baseline group"
+                    title="Hide 60m CC prices"
+                  >
+                    <span className="text-xs text-slate-500 flex items-baseline gap-1">
+                      60m CC Price by bank
+                      <ChevronUp size={11} className="self-center text-slate-300 group-hover:text-slate-500 transition-colors" />
+                    </span>
+                  </button>
+                  {(['terminal', 'link'] as const).map(channel => (
+                    <div key={channel} className="mt-1.5">
+                      <div className="text-[9px] font-bold uppercase tracking-wide text-slate-400">
+                        {channel === 'terminal' ? 'Card Terminal · swipe in person' : 'Payment Link · pay online'}
+                      </div>
+                      {CC_60M_BANKS.filter(b => b.channel === channel).map(b => {
+                        const price = deriveCc60ForBank(viewResult.systemCostCash, viewResult.suriaRebate ?? 0, b.divisor);
+                        return (
+                          <div key={b.id} className="flex justify-between items-baseline text-[11px] leading-5">
+                            <span className="text-slate-500">
+                              {b.bank}
+                              <span className="ml-1 text-[10px] text-slate-400">RM {(price / 60).toLocaleString(undefined, { maximumFractionDigits: 0 })}/mo</span>
+                            </span>
+                            <span className="font-mono font-semibold text-slate-800">RM {price.toLocaleString()}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))}
                 </div>
               ) : (
                 <button
