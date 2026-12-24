@@ -651,7 +651,7 @@ export const PlanRecommender: React.FC<PlanRecommenderProps> = ({
       if (lang === 'zh') {
         msg += `📌每月预计节省电费：约 RM${roundedMonthlySavings}+-\n`;
         msg += `📌每年预计节省电费：约 RM${roundedAnnualSavings}+-\n`;
-        msg += `📌限时优惠价：RM${ccBeforeRebate.toLocaleString()}（可零利息分期付款36个月）\n`;
+        msg += `📌36月分期付款价：RM${ccBeforeRebate.toLocaleString()}\n`;
         msg += `- 每月供付 RM${monthlyInstallment(ccBeforeRebate)}\n`;
         msg += cc60Lines(cashBeforeRebate);
         msg += `📌现金优惠价：RM${cashBeforeRebate.toLocaleString()}\n`;
@@ -663,7 +663,7 @@ export const PlanRecommender: React.FC<PlanRecommenderProps> = ({
       } else {
         msg += `📌Est. Monthly Savings: ~RM${roundedMonthlySavings}+-\n`;
         msg += `📌Est. Annual Savings: ~RM${roundedAnnualSavings}+-\n`;
-        msg += `📌Promo Price: RM${ccBeforeRebate.toLocaleString()} (0% Interest / 36m)\n`;
+        msg += `📌36M CC Installment Price: RM${ccBeforeRebate.toLocaleString()}\n`;
         msg += `- Monthly Installment RM${monthlyInstallment(ccBeforeRebate)}\n`;
         msg += cc60Lines(cashBeforeRebate);
         msg += `📌Cash Price: RM${cashBeforeRebate.toLocaleString()}\n`;
