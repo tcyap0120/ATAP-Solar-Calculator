@@ -334,14 +334,20 @@ export interface CalculateSystemCostOptions {
  * final figure with this function. Never add to or subtract from a CC price directly: to show a
  * "before discount" CC, derive it from the corresponding "before discount" CASH.
  */
+/**
+ * Round UP to the next whole RM. The quotient is first trimmed to 6 decimals so float noise
+ * (922 / 0.922 = 1000.0000000000001) doesn't push an exact result up by RM1.
+ */
+const ceilRm = (n: number): number => Math.ceil(Number(n.toFixed(6)));
+
 export const CC_DIVISOR = 0.922; // 36-month plan
 export const deriveCcFromCash = (cash: number): number =>
-  Math.ceil(cash / CC_DIVISOR / 10) * 10;
+  ceilRm(cash / CC_DIVISOR);
 
 /** 60-month credit-card plan: same derivation, lower divisor. Default (engine) divisor = CIMB terminal. */
 export const CC_60M_DIVISOR = 0.88;
 export const deriveCc60FromCash = (cash: number, divisor: number = CC_60M_DIVISOR): number =>
-  Math.ceil(cash / divisor / 10) * 10;
+  ceilRm(cash / divisor);
 
 /**
  * 60-month CC divisors differ by bank and by how the card is charged:
